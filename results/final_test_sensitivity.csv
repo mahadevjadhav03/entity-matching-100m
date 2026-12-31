@@ -1,0 +1,5 @@
+run,eval,thr,p_tp,p_fp,fn_cand,fn_blk,p_prec%,p_rec%,p_f05%,cl_tp,cl_fp,help_ind,harm_ind,impure,max_sz,cl_f05%
+RunA_noID,no_id_c_scaled,0.5,1287,0,5,8,100.0,99.0,99.8,1296,0,9,0,0,6,99.94
+RunA_noID,no_id_c_scaled,0.9,1281,0,11,8,100.0,98.54,99.7,1296,0,15,0,0,6,99.94
+RunB_ID_mod,no_id_c_scaled,0.5,1290,0,2,8,100.0,99.23,99.85,1296,0,6,0,0,6,99.94
+RunB_ID_mod,no_id_c_scaled,0.9,1287,0,5,8,100.0,99.0,99.8,1296,0,9,0,0,6,99.94

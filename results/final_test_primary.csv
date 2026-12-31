@@ -1,0 +1,8 @@
+run,eval,thr,p_tp,p_fp,fn_cand,fn_blk,p_prec%,p_rec%,p_f05%,cl_tp,cl_fp,help_ind,harm_ind,impure,max_sz,cl_f05%
+baseline_no_id,no_id_c_scaled,rule,710,0,582,8,100.0,54.62,85.75,827,0,117,0,0,6,89.74
+baseline_with_id,with_id_c_scaled,rule,1223,0,77,0,100.0,94.08,98.76,1260,0,37,0,0,6,99.37
+RunA_noID,no_id_c_scaled,0.8,1282,0,10,8,100.0,98.62,99.72,1296,0,14,0,0,6,99.94
+RunA_noID,no_id_c20,0.8,1289,0,10,1,100.0,99.15,99.83,1300,0,11,0,0,6,100.0
+RunB_ID_mod,no_id_c_scaled,0.8,1289,0,3,8,100.0,99.15,99.83,1296,0,7,0,0,6,99.94
+RunB_ID_mod,no_id_c20,0.8,1296,0,3,1,100.0,99.69,99.94,1300,0,4,0,0,6,100.0
+RunC_ID_blk+mod,with_id_c_scaled,0.8,1297,0,3,0,100.0,99.77,99.95,1300,0,3,0,0,6,100.0

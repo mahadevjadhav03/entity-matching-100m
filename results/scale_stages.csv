@@ -1,0 +1,7 @@
+stage,input,time_ms,rate_per_s,py_peak_mb,rss_mb,status
+clean_records,"3,001 recs",131.5,22815,2.71,189.1,OK
+build_pair_features,"16,887 pairs",1809.5,9332,33.0,194.9,OK
+logreg_predict_proba,"100,000 x 19",7.2,13856749,3.05,210.9,OK
+union_find,"10,000 edges (6 grps)",15.0,668405,0.2,197.3,OK
+union_find,"100,000 edges (24 grps)",219.4,455882,2.77,216.0,OK
+union_find,"500,000 edges (193 grps)",1722.0,290365,12.12,290.3,OK
