@@ -1,6 +1,6 @@
 # Entity Matching: Finding Duplicate Records Without All-Pairs Comparison
 
-A take-home solution for entity resolution designed with a 100M-record target in mind. Experiments run on the synthetic `Febrl3` dataset (5,000 records, 2,000 entities, entity-disjoint 60/20/20 split). The 100M production architecture is **proposed and untested**.
+A take-home solution for entity resolution designed with a 100M-record target in mind. Experiments run on the synthetic `Febrl3` dataset (5,000 records, 2,000 entities, entity-disjoint 60/20/20 split), plus a harder ~10k out-of-distribution synthetic stress test. The 100M production architecture is **proposed and untested**.
 
 Full design, ablation tables, error audits, and limitations: [DESIGN.md](DESIGN.md)
 
@@ -17,9 +17,10 @@ Full design, ablation tables, error audits, and limitations: [DESIGN.md](DESIGN.
   [Held-Out Test] ◄─ [Chaining Guardrail] ◄─ [Connected Components] ◄─┘
     one-shot eval      min_density = 0.60      Union-Find clustering
 
-  Separate Scale & Skew Benchmark (analytical pair counts, no hot-block OOM)
-  ──────────────────────────────────────────────────────────────────────────
-  [10k / 100k / 1M Synthetic Keys] ─► [Uniform vs Skewed Histogram] ─► [CSV + Stop Points]
+  Additional Stress & Scale Checks
+  ────────────────────────────────
+  [10k OOD Synthetic Test] ─► household lookalikes + SSN collisions + address moves
+  [10k / 100k / 1M Scale]  ─► Uniform vs Skewed analytical pair histograms + stop points
 ```
 
 ## Uniform vs Skewed Scale Benchmark (1M Records, Analytical Pairs)
@@ -67,11 +68,14 @@ python -m src.audit_errors
 python -m src.cluster_eval
 python -m src.final_test
 python -m src.scale_bench
+python -m src.eval_synthetic_10k
 ```
 
 Timings and memory figures vary between machines.
 
-## Headline Results (held-out `test`, 1,300 true pairs, `cap=7`, `t=0.80`)
+## Headline Results
+
+**Held-out `Febrl3` `test` (1,300 true pairs, `cap=7`, `t=0.80`)**
 
 | Method (no `soc_sec_id` in blocking) | Pairs Found Directly | After Clustering | False Positives | Pair F0.5 % | Cluster F0.5 % |
 |---|---:|---:|---:|---:|---:|
@@ -79,12 +83,13 @@ Timings and memory figures vary between machines.
 | Logistic regression, no ID (Run A) | 1,282 | 1,296 | 0 | 99.72 | 99.94 |
 | Logistic regression, with ID (Run B) | 1,289 | 1,296 | 0 | 99.83 | 99.94 |
 
-* **ID collision risk:** Injecting identical `soc_sec_id` onto held-out `test` negatives still flipped `2/916` (`c7`) and `4/5,094` (`c20`) non-matches into false positives for Run B even at `t = 0.90`.
+* **ID collision risk (`Febrl3` `test`):** Injecting identical `soc_sec_id` onto held-out `test` negatives still flipped `2/916` (`c7`) and `4/5,094` (`c20`) non-matches into false positives for Run B even at `t = 0.90`.
+* **10k OOD stress test (`10,065` records, `13,048` true pairs, frozen models at `t=0.80`):** Adding household lookalikes, SSN collisions, and address moves dropped ML cluster F0.5 to `89.15%` (Run A, `1,558` cluster FPs) and `91.69%` (Run B, `1,335` cluster FPs), with `96–99.6%` of ML FPs coming from household lookalikes. `soc_sec_id` lifted address-move recall from `11.2%` to `60.8–63.6%`, while exact-ID rules broke on every injected SSN collision (`394` FPs). See [DESIGN.md Section 7B](DESIGN.md).
 
 ## Limitations
 
-- The data is synthetic and small (few real-world household/twin lookalikes), so zero false positives does not certify production precision.
-- The full pipeline was not run end-to-end at `10k` to `1M`, and recall was not measured on the synthetic scale benchmark.
+- `Febrl3` is synthetic and small (few real-world household/twin lookalikes), so zero false positives on `Febrl3` does not certify production precision.
+- The full pipeline was not run end-to-end at `100k` to `1M`, and recall was not measured on `src/scale_bench.py`.
 - The `100M` architecture is **proposed** and has not been tested at scale.
 
 ## AI Assistance

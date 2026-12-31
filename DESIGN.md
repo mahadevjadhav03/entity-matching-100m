@@ -1,6 +1,6 @@
 # Entity Resolution at 100M Scale — Design & Experiment Log
 
-> **Status:** Draft Final, pending clean-clone verification (Dec 31, 2026).
+> **Status:** Final (verified via clean clone, Dec 31, 2026; 10k OOD stress test added).
 > **Evidence Policy:** Measured results are populated strictly from reproducible runs. Unbenchmarked designs, extrapolations, and next steps are explicitly labeled **Proposed**.
 
 ## 1. Problem Statement & Constraints
@@ -163,7 +163,7 @@ Blocking: no-ID cap 7: 2,208 candidates, 1,292 true (99.38% PC, 58.51% PQ, 99.55
 ## 7. Scale & Skew Benchmark (10k / 100k / 1M)
 
 - **Method (`src/scale_bench.py`):** pair counts were computed analytically from block-size histograms, so large blocks were never materialized. `rss_mb`/`peak_mb` are Windows working-set counters.
-- **Scope:** the full pipeline was **not** run end to end at these sizes, and **recall was not measured** on the scale data. Blocking pair counts are analytical; downstream throughput was measured on smaller inputs. Full results, including 10k, are in `results/scale_blocking.csv`, `scale_stages.csv` and `scale_projected.csv`.
+- **Scope:** the full pipeline was **not** run end to end at 100k/1M, and **recall was not measured** in `scale_bench.py`. (A separate end-to-end ~10k OOD stress test with recall is reported in Section 7B.) Blocking pair counts are analytical; downstream throughput was measured on smaller inputs. Full results, including 10k, are in `results/scale_blocking.csv`, `scale_stages.csv` and `scale_projected.csv`.
 - **Synthetic assumptions (not from real 100M data):** `given`=2,000 (Zipf 0.85), `surname`=20,000 (0.80), `postcode`=1,000 (0.70), `dob`=36,525 (2% sentinel). Guardrails: `abs_cap`=500, `sn_w`=5, `max_mat_pairs`=500,000, `max_ram_mb`=8,192. 1M skewed top shares: surname 3.16%, given+surname 0.21%, postcode 4.19%, sentinel DOB 2.01%.
 
 | N | Dist | Strategy | blk_ms | max_blk | Pairs | pairs/rec | cap500 drop % | SN overflow % | rss_mb | Status |
@@ -198,13 +198,36 @@ Blocking: no-ID cap 7: 2,208 candidates, 1,292 true (99.38% PC, 58.51% PQ, 99.55
 - SN surname+postcode had 0.00% window overflow on uniform data but 17.91% on skewed data. Overflow indicates recall risk; it is not a recall measurement.
 - At 100M, assuming the same shares and independence between surname and sentinel DOB, one (top surname, sentinel DOB) cell holds ~63.5k rows (~2.0B pairs).
 
+### 7B. End-to-End ~10k Out-of-Distribution Stress Test (`src/eval_synthetic_10k.py`)
+
+- **Setup:** Frozen `Febrl3`-trained models (`t=0.80`, `min_density=0.60`, no retraining) evaluated on a fresh **10,065-record** synthetic dataset (4,050 entities, 13,048 true pairs) containing common-name/postcode Zipf skew, 1% sentinel DOB, **202 household lookalike entity pairs** (same surname + full address, different given name/DOB/SSN), **81 cross-entity `soc_sec_id` collision entity pairs**, **321 address-move duplicates**, and **775 mutated-SSN duplicates**. *(Synthetic rates are explicit test assumptions, not real-world 100M distributions.)*
+- **Blocking (`tri_cap=20`, ~0.20% DF at 10k):** `exact_no_id+tri2`: 134,584 candidates (13.37/rec), 12,602 true (**96.58% PC**, 9.36% PQ, 99.7343% RR); `exact_with_id+tri2`: 135,326 candidates (13.45/rec), 12,950 true (**99.25% PC**, 9.57% PQ, 99.7328% RR).
+- **Results (`results/synthetic_10k_eval.csv`):**
+
+| Run | Pair TP | Pair FP | Prec % | E2E Rec % | Pair F0.5 % | Cl TP | Cl FP | Impure | Harm ind | Max sz | Cl F0.5 % | FP (HH / Coll / Oth) | Guardrail cuts -> Cl FP (F0.5 %) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| `baseline_no_id` | 7,114 | 0 | 100.00 | 54.52 | 85.70 | 7,979 | 0 | 0 | 0 | 6 | 88.73 | 0 / 0 / 0 | 0 -> 0 (88.73) |
+| `baseline_with_id` | 11,880 | 394 | 96.79 | 91.05 | 95.58 | 12,371 | 424 | 81 | 30 | 11 | 96.31 | 0 / 394 / 0 | 0 -> 424 (96.31) |
+| `RunA_noID` | 11,760 | 1,109 | 91.38 | 90.13 | 91.13 | 11,984 | 1,558 | 218 | 449 | 16 | 89.15 | 1,068 / 0 / 41 | 13 -> 1,405 (89.96) |
+| `RunB_ID_mod` | 12,311 | 1,028 | 92.29 | 94.35 | 92.70 | 12,656 | 1,335 | 203 | 307 | 12 | 91.69 | 1,024 / 0 / 4 | 4 -> 1,305 (91.85) |
+| `RunC_ID_blk+mod` | 12,569 | 1,028 | 92.44 | 96.33 | 93.19 | 12,793 | 1,351 | 203 | 323 | 12 | 91.87 | 1,024 / 0 / 4 | 4 -> 1,321 (92.02) |
+
+- **Hard-slice pair recall & runtime:**
+  - `addr_move_pair_rec` (1,114 pairs): `RunA` 125 (11.2%), `RunB` 677 (60.8%), `RunC` 709 (63.6%).
+  - `mutated_ssn_pair_rec` (2,449 pairs, includes edit-distance 1–2 typos): `RunA` 88.0%, `RunB` 90.9%, `RunC` 91.1%.
+  - Stage timings: `fit_febrl3` 1,925.6 ms, `gen_10k` 1,160.4 ms, `clean_10k` 139.5 ms, `block_10k` 719.4 ms, `features_10k` 5,363.0 ms, `score_cluster` 19,463.4 ms (`RSS=306.5 MB`, `Peak RSS=520.6 MB`).
+- **Takeaways:**
+  - **Why `Febrl3` `0 FP` does not generalize:** without household lookalikes in training, LogReg over-trusted shared address + surname, producing 1,024–1,068 household FPs (96.3–99.6% of all ML FPs). `baseline_with_id` outperformed ML on cluster F0.5 (96.31%) here, yet all 394 of its FPs came from SSN collisions.
+  - **`soc_sec_id` trade-off confirmed:** adding ID raised address-move recall by ~50 pp (11.2% to 60.8–63.6%) with 0 collision FPs in Runs B/C (other fields disagreed strongly enough to stay below `t=0.80`), while exact-ID rules broke on every injected collision entity pair (81 impure clusters).
+  - **Density guardrail limit confirmed:** `min_density=0.60` cut only 4–13 edges because merged household clusters were internally dense, leaving 1,305–1,405 false cluster merges. Preventing household merges requires negative training examples and explicit given-name/DOB conflict penalties (**Proposed**).
+
 ## 8. Proposed 100M Architecture, Base-Rate Projections & Limitations
 
 *All 100M design items are **Proposed, untested at 100M**.*
 
-1. **Ingestion and cleaning (Parquet with Spark or DuckDB):** normalize once; flag sentinel values before blocking. ~1.2 CPU-hours at the measured rate (~1.6 min on 64 workers at 70% efficiency).
+1. **Ingestion and cleaning (Parquet with Spark or DuckDB):** normalize once; flag sentinel values before blocking. ~1.2 CPU-hours at the measured rate (~1.6 min on 64 workers at ~70% efficiency).
 2. **Multi-pass skew-aware blocking:** compound keys, MinHash LSH on name/address shingles, and frequency-aware salting or sub-blocking instead of a blind cap. Target ~4-20 candidates per record (400M-2B pairs).
-3. **Batched features and scoring:** feature computation dominates. Stream in partitioned shards with compiled string distances. Illustrative linear projection at ~18.3k pairs/s: 400M pairs is ~6.1 h single-threaded (~8 min on 64 workers at 70%); 2B pairs is ~30.4 h single-threaded (~41 min on 64 workers at ~70%). LogReg takes ~29 s for 400M (~2.4 min for 2B). Raw int32 pair IDs alone need ~3.2 GB / ~3.0 GiB (400M) to ~16 GB / ~14.9 GiB (2B).
+3. **Batched features and scoring:** feature computation dominates. Stream in partitioned shards with compiled string distances. Illustrative linear projection at ~18.3k pairs/s: 400M pairs is ~6.1 h single-threaded (~8 min on 64 workers at ~70%); 2B pairs is ~30.4 h single-threaded (~41 min on 64 workers at ~70%). LogReg takes ~29 s for 400M (~2.4 min for 2B). Raw int32 pair IDs alone need ~3.2 GB / ~3.0 GiB (400M) to ~16 GB / ~14.9 GiB (2B).
 4. **Two-tier decision with ID guardrail:** auto-merge above `t_high`, review the middle band; an ID match needs name or DOB agreement. Set thresholds from a stratified audit of real 100M candidates.
 5. **Distributed clustering:** integer-ID connected components, with monitoring for cluster size, bridge edges, field contradictions and a quarantine queue.
 
@@ -221,7 +244,7 @@ Blocking: no-ID cap 7: 2,208 candidates, 1,292 true (99.38% PC, 58.51% PQ, 99.55
 At 2B pairs, even a 0.05% FPR gives ~1M false merges.
 
 **Limitations**
-- **Synthetic data gap:** no real household or twin lookalikes, address moves or cross-entity ID collisions.
+- **Synthetic data gap:** `Febrl3` lacks real household/twin lookalikes, address moves, and cross-entity ID collisions; the separate 10k OOD stress test (Section 7B) confirmed how sharply precision drops when those are introduced.
 - **Base rate:** true pairs grow roughly linearly with records, possible pairs quadratically. Positive rate over all pairs is 0.0872% (`train`), ~0.261% (`val`/`test`), ~0.0523% (all 5,000 rows) and, illustratively, ~0.0000026% at 100M (assuming `Febrl3`'s cluster-size distribution: ~130.8M true pairs out of ~5 x 10^15 possible pairs).
 - **Environment:** setup began on Python 3.12 (`.venv`); experiments ran on Python 3.14.6 (`.venv-1`).
 - **Skipped (time-boxed):** LightGBM, group permutation importance, positive ID corruption sweep.
@@ -243,4 +266,5 @@ At 2B pairs, even a 0.05% FPR gives ~1M false merges.
 | Threshold | `t=0.80`, locked on `val` before `test` | Same cluster recall as 0.50, wider margin | Done |
 | Clustering | Connected components, `min_density=0.60` guardrail | Fixed injected bridge; known failure modes | Done |
 | Scale | Analytical pair counts for 10k/100k/1M | Avoid materializing hot blocks | Done |
+| OOD Stress | End-to-end ~10k synthetic test with household/collision/move noise | Validated real-world failure modes (Section 7B) | Done |
 | 100M design | ID corroboration guardrail and compound-key / LSH / skew-aware architecture | Collisions, hot blocks, base-rate precision decay | Proposed |
