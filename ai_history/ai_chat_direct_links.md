@@ -4,7 +4,7 @@ GitHub displays `.html` files as raw source code rather than rendered web pages.
 
 - **Preparation (Gemini):** [Open chat](https://share.gemini.google/BTPw7M98dgoY)  
   *(Offline backup: `./_Gemini - preparation.html`)*
-- **Full Workflow (Gemini):** [Open chat](PASTE_GEMINI_WORKFLOW_URL_HERE)  
+- **Full Workflow (Gemini):** [Open chat](https://htmlpreview.github.io/?https://github.com/mahadevjadhav03/entity-matching-100m/blob/main/ai_history/_Gemini%20-%20full%20workflow.html)  
   *(Offline backup: `./_Gemini - full workflow.html`)*
-- **Doubt & Cross-Verify (Claude):** [Open chat](PASTE_CLAUDE_SHARE_URL_HERE)  
+- **Doubt & Cross-Verify (Claude):** [Open chat](https://htmlpreview.github.io/?https://github.com/mahadevjadhav03/entity-matching-100m/blob/main/ai_history/Claude%20-%20doubt%20and%20cross%20verify.html)  
   *(Offline backup: `./Claude - doubt and cross verify.html`)*
